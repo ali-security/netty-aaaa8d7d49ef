@@ -15,14 +15,271 @@
  */
 package io.netty.handler.codec.http;
 
+import io.netty.buffer.Unpooled;
 import io.netty.util.AsciiString;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.util.Arrays;
+import java.util.Collection;
 
 import static io.netty.handler.codec.http.HttpHeadersTestUtils.of;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class DefaultHttpRequestTest {
+    public static Collection<String> invalidUris() {
+        return Arrays.asList(
+                "http://localhost/\r\n",
+                "/r\r\n?q=1",
+                "http://localhost/\r\n?q=1",
+                "/r\r\n/?q=1",
+                "http://localhost/\r\n/?q=1",
+                "/r\r\n",
+                "http://localhost/ HTTP/1.1\r\n\r\nPOST /p HTTP/1.1\r\n\r\n",
+                "/r HTTP/1.1\r\n\r\nPOST /p HTTP/1.1\r\n\r\n",
+                "/ path",
+                "/path ",
+                " /path",
+                "http://localhost/ ",
+                " http://localhost/",
+                "http://local host/"
+        );
+    }
+
+    public static Collection<String> invalidMethods() {
+        return Arrays.asList(
+                "GET ",
+                " GET",
+                "G ET",
+                " GET ",
+                "GET\r",
+                "GET\n",
+                "GET\r\n",
+                "GE\rT",
+                "GE\nT",
+                "GE\r\nT",
+                "\rGET",
+                "\nGET",
+                "\r\nGET",
+                " \r\nGET",
+                "\r \nGET",
+                "\r\n GET",
+                "\r\nGET ",
+                "\nGET ",
+                "\rGET ",
+                "\r GET",
+                " \rGET",
+                "\nGET ",
+                "\n GET",
+                " \nGET",
+                "GET \n",
+                "GET \r",
+                " GET\r",
+                " GET\r",
+                "GET \n",
+                " GET\n",
+                " GET\n",
+                "GE\nT ",
+                "GE\rT ",
+                " GE\rT",
+                " GE\rT",
+                "GE\nT ",
+                " GE\nT",
+                " GE\nT"
+        );
+    }
+
+    public static Collection<String> validUris() {
+        return Arrays.asList(
+                "/",
+                "/path",
+                "/path?query=value",
+                "http://localhost/",
+                "http://localhost/path",
+                "*"
+        );
+    }
+
+    public static Collection<String> validMethods() {
+        return Arrays.asList(
+                "GET",
+                "POST",
+                "PUT",
+                "HEAD",
+                "DELETE",
+                "OPTIONS",
+                "CONNECT",
+                "TRACE",
+                "PATCH",
+                "QUERY"
+        );
+    }
+
+    private static HttpMethod customMethod(final String name) {
+        return new HttpMethod("GET") {
+            @Override
+            public AsciiString asciiName() {
+                return new AsciiString(name);
+            }
+        };
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidUris")
+    void constructorMustRejectIllegalUrisByDefault(final String uri) {
+        assertThrows(IllegalArgumentException.class, new Executable() {
+            @Override
+            public void execute() throws Throwable {
+                new DefaultHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, uri);
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidUris")
+    void allConstructorsMustRejectIllegalUrisByDefault(final String uri) {
+        assertThrows(IllegalArgumentException.class, new Executable() {
+            @Override
+            public void execute() throws Throwable {
+                new DefaultHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, uri, false);
+            }
+        });
+        assertThrows(IllegalArgumentException.class, new Executable() {
+            @Override
+            public void execute() throws Throwable {
+                new DefaultHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, uri, new DefaultHttpHeaders());
+            }
+        });
+        assertThrows(IllegalArgumentException.class, new Executable() {
+            @Override
+            public void execute() throws Throwable {
+                new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, uri);
+            }
+        });
+        assertThrows(IllegalArgumentException.class, new Executable() {
+            @Override
+            public void execute() throws Throwable {
+                new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, uri, false);
+            }
+        });
+        assertThrows(IllegalArgumentException.class, new Executable() {
+            @Override
+            public void execute() throws Throwable {
+                new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, uri, Unpooled.EMPTY_BUFFER,
+                        new DefaultHttpHeaders(), new DefaultHttpHeaders());
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidUris")
+    void setUriMustRejectIllegalUrisByDefault(final String uri) {
+        final DefaultHttpRequest request = new DefaultHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/");
+        assertThrows(IllegalArgumentException.class, new Executable() {
+            @Override
+            public void execute() throws Throwable {
+                request.setUri(uri);
+            }
+        });
+        // The rejected URI must not be stored.
+        assertEquals("/", request.uri());
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidUris")
+    void fullRequestSetUriMustRejectIllegalUrisByDefault(final String uri) {
+        final DefaultFullHttpRequest request = new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/");
+        try {
+            assertThrows(IllegalArgumentException.class, new Executable() {
+                @Override
+                public void execute() throws Throwable {
+                    request.setUri(uri);
+                }
+            });
+            // The rejected URI must not be stored.
+            assertEquals("/", request.uri());
+        } finally {
+            request.release();
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("validUris")
+    void constructorMustAcceptValidUris(String uri) {
+        assertEquals(uri, new DefaultHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, uri).uri());
+    }
+
+    @ParameterizedTest
+    @MethodSource("validUris")
+    void setUriMustAcceptValidUris(String uri) {
+        DefaultHttpRequest request = new DefaultHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/");
+        assertSame(request, request.setUri(uri));
+        assertEquals(uri, request.uri());
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidMethods")
+    void constructorMustRejectIllegalHttpMethodByDefault(final String method) {
+        assertThrows(IllegalArgumentException.class, new Executable() {
+            @Override
+            public void execute() throws Throwable {
+                new DefaultHttpRequest(HttpVersion.HTTP_1_1, customMethod(method), "/");
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidMethods")
+    void setMethodMustRejectIllegalHttpMethodByDefault(final String method) {
+        final DefaultHttpRequest request = new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/");
+        assertThrows(IllegalArgumentException.class, new Executable() {
+            @Override
+            public void execute() throws Throwable {
+                request.setMethod(customMethod(method));
+            }
+        });
+        // The rejected method must not be stored.
+        assertSame(HttpMethod.GET, request.method());
+    }
+
+    @ParameterizedTest
+    @MethodSource("validMethods")
+    void constructorMustAcceptAllHttpMethods(String method) {
+        new DefaultHttpRequest(HttpVersion.HTTP_1_0, customMethod(method), "/");
+
+        new DefaultHttpRequest(HttpVersion.HTTP_1_0, new HttpMethod(method), "/");
+    }
+
+    @ParameterizedTest
+    @MethodSource("validMethods")
+    void setMethodMustAcceptAllHttpMethods(String method) {
+        DefaultHttpRequest request = new DefaultHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/");
+
+        request.setMethod(customMethod(method));
+
+        request.setMethod(new HttpMethod(method));
+        assertEquals(method, request.method().name());
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidUris")
+    void requestLineValidationCanBeDisabled(String uri) {
+        DefaultFullHttpRequest request = new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, uri,
+                Unpooled.buffer(0), new DefaultHttpHeaders(), new DefaultHttpHeaders(), false);
+        try {
+            assertEquals(uri, request.uri());
+            request.setUri(uri);
+            assertEquals(uri, request.uri());
+        } finally {
+            request.release();
+        }
+    }
 
     @Test
     public void testHeaderRemoval() {
