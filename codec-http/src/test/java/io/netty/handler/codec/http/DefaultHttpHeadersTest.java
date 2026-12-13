@@ -62,6 +62,25 @@ public class DefaultHttpHeadersTest {
     }
 
     @Test
+    public void headerNameWithControlCharNotAllowed() {
+        for (char controlChar = 0x1c; controlChar <= 0x1f; controlChar++) {
+            final String name = "Transfer-Encoding" + controlChar;
+            assertThrows(IllegalArgumentException.class, new Executable() {
+                @Override
+                public void execute() {
+                    new DefaultHttpHeaders().add(name, "chunked");
+                }
+            });
+            assertThrows(IllegalArgumentException.class, new Executable() {
+                @Override
+                public void execute() {
+                    new DefaultHttpHeaders().add(new AsciiString(name), "chunked");
+                }
+            });
+        }
+    }
+
+    @Test
     public void keysShouldBeCaseInsensitive() {
         DefaultHttpHeaders headers = new DefaultHttpHeaders();
         headers.add(of("Name"), of("value1"));
